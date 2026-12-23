@@ -28,8 +28,14 @@ contract Place is PlaceAccounts {
     mapping(uint256 => address) private owners;
     mapping(address => uint256) private balances;
     mapping(uint256 => uint256) private moves;
-    mapping(uint256 => address) private approvals;
-    mapping(address => mapping(address => bool)) public isApprovedForAll;
+
+    struct TokenApproval {
+        address spender;
+        bytes32 context;
+    }
+
+    mapping(uint256 => TokenApproval) private approvals;
+    mapping(address => mapping(address => bytes32)) private operatorApprovals;
     bool private claiming;
 
     event ConsecutiveTransfer(
@@ -151,32 +157,71 @@ contract Place is PlaceAccounts {
         return id != 0 && id <= FOUNDER_LAST;
     }
 
+    /// @dev Bind grants to both parties' local seats, including seats higher in the ownership chain.
+    /// A founder's first activation alone leaves existing grants to its predicted account valid.
+    function _approvalLineage(address party) private view returns (bytes32 lineage) {
+        lineage = bytes32(uint256(1));
+        uint256 id = _accountTokenId[party];
+        for (uint256 depth; id != 0; ++depth) {
+            if (depth == MAX_ACCOUNT_DEPTH) return bytes32(0);
+            uint256 version = moves[id];
+            if (version != 0) lineage = keccak256(abi.encode(lineage, id, version));
+            id = _accountTokenId[ownerOf(id)];
+        }
+    }
+
+    function _approvalContext(address owner, address spender) private view returns (bytes32) {
+        bytes32 ownerLineage = _approvalLineage(owner);
+        bytes32 spenderLineage = _approvalLineage(spender);
+        if (ownerLineage == 0 || spenderLineage == 0) return bytes32(0);
+        return keccak256(abi.encode(ownerLineage, spenderLineage));
+    }
+
+    function _grantContext(address owner, address spender) private view returns (bytes32 context) {
+        context = _approvalContext(owner, spender);
+        if (context == 0) revert AccountChainTooDeep();
+    }
+
+    function _approvedSpender(address owner, uint256 id) private view returns (address) {
+        TokenApproval storage grant = approvals[id];
+        address spender = grant.spender;
+        if (spender != address(0) && grant.context == _approvalContext(owner, spender)) return spender;
+        return address(0);
+    }
+
     function getApproved(uint256 id) external view returns (address) {
-        ownerOf(id);
-        return approvals[id];
+        return _approvedSpender(ownerOf(id), id);
+    }
+
+    function isApprovedForAll(address owner, address operator) public view returns (bool) {
+        bytes32 context = operatorApprovals[owner][operator];
+        return context != 0 && context == _approvalContext(owner, operator);
     }
 
     function approve(address spender, uint256 id) external {
         address owner = ownerOf(id);
-        if (owner == address(this) || spender == owner || (msg.sender != owner && !isApprovedForAll[owner][msg.sender]))
+        if (owner == address(this) || spender == owner || (msg.sender != owner && !isApprovedForAll(owner, msg.sender)))
         {
             revert Unauthorized();
         }
-        approvals[id] = spender;
+        if (spender == address(0)) delete approvals[id];
+        else approvals[id] = TokenApproval(spender, _grantContext(owner, spender));
         emit Approval(owner, spender, id);
     }
 
     function setApprovalForAll(address operator, bool approved) external {
         if (operator == msg.sender || msg.sender == address(this)) revert Unauthorized();
-        isApprovedForAll[msg.sender][operator] = approved;
+        operatorApprovals[msg.sender][operator] = approved ? _grantContext(msg.sender, operator) : bytes32(0);
         emit ApprovalForAll(msg.sender, operator, approved);
     }
 
     function transferFrom(address from, address to, uint256 id) public {
         address owner = ownerOf(id);
         if (
-            owner == address(this) || owner != from
-                || (msg.sender != owner && msg.sender != approvals[id] && !isApprovedForAll[owner][msg.sender])
+            owner == address(this) || owner != from || msg.sender == address(0)
+                || (msg.sender != owner
+                    && msg.sender != _approvedSpender(owner, id)
+                    && !isApprovedForAll(owner, msg.sender))
         ) revert Unauthorized();
         _move(from, to, id);
     }
@@ -223,20 +268,22 @@ contract Place is PlaceAccounts {
     function _json(uint256 id) private view returns (bytes memory) {
         address owner = ownerOf(id);
         string memory number = Encoding.decimal(id);
-        return abi.encodePacked(
-            '{"id":',
-            number,
-            ',"chainId":',
-            Encoding.decimal(block.chainid),
-            ',"collection":"',
-            Encoding.hexAddress(address(this)),
-            '","name":"place #',
-            number,
-            '","tile_id":null,"holder_address":',
-            _addressOrNull(owner == address(this) ? address(0) : owner),
-            ',"words":null,"place_value":1,"bound_key":',
-            _addressOrNull(claimantOf[id]),
-            "}"
+        return bytes(
+            string.concat(
+                '{"id":',
+                number,
+                ',"chainId":',
+                Encoding.decimal(block.chainid),
+                ',"collection":"',
+                Encoding.hexAddress(address(this)),
+                '","name":"place #',
+                number,
+                '","tile_id":null,"holder_address":',
+                _addressOrNull(owner == address(this) ? address(0) : owner),
+                ',"words":null,"place_value":1,"bound_key":',
+                _addressOrNull(claimantOf[id]),
+                "}"
+            )
         );
     }
 

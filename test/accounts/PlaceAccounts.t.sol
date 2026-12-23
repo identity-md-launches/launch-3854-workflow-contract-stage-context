@@ -11,6 +11,7 @@ interface Vm {
     function deal(address who, uint256 newBalance) external;
     function chainId(uint256 newChainId) external;
     function warp(uint256 newTimestamp) external;
+    function etch(address who, bytes calldata code) external;
 }
 
 interface IERC721ReceiverLocal {
@@ -242,6 +243,24 @@ contract PlaceAccountsTest {
         require(account.isValidSigner(alice, abi.encode(initialEpoch)) == bytes4(0), "away-back context");
         require(account.isValidSignature(hash, sig) == 0xffffffff, "away-back replay");
         require(c.claimantOf(1) == alice, "identity changed");
+    }
+
+    function testDelegatedOwnerKey() public {
+        PlaceAccount account = _claim(1, alice);
+        PaymentTarget target = new PaymentTarget();
+        bytes32 hash = keccak256("place validation");
+        bytes memory validation = _sig(ALICE_KEY, account.validationDigest(hash));
+        bytes memory data = abi.encodeCall(PaymentTarget.pay, ());
+        uint256 deadline = block.timestamp + 100;
+        bytes memory execution = _sig(ALICE_KEY, account.executionDigest(address(target), 0, data, deadline));
+        require(account.isValidSignature(hash, validation) == 0x1626ba7e, "plain owner");
+        vm.etch(alice, abi.encodePacked(hex"ef0100", address(target)));
+        require(account.isValidSignature(hash, validation) == 0x1626ba7e, "delegated owner");
+        require(
+            account.isValidSignature(hash, _sig(BOB_KEY, account.validationDigest(hash))) == 0xffffffff, "other key"
+        );
+        account.executeWithSignature(address(target), 0, data, deadline, execution);
+        require(account.nonce() == 1, "signed execution");
     }
 
     function testSignedExecuteReplayFundsAndFailure() public {

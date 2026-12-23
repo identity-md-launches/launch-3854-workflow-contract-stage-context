@@ -18,6 +18,7 @@ interface DeployVm {
 contract DeployRehearsalTest {
     DeployVm constant vm = DeployVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address constant TREASURY = 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc;
+    address constant FOUNDER = 0x293a101C65A367263141E0F354f1c6fCD190CEf3;
     bytes32 constant ROOT = 0x2d28386345be0603e2ca44176202d283b31533202b8070b80db670540dea8bb8;
 
     event ConsecutiveTransfer(
@@ -35,6 +36,11 @@ contract DeployRehearsalTest {
 
     function testGuardAcceptsSepoliaSingleton() public view {
         require(ROOT == keccak256(abi.encodePacked(TREASURY)) && r.ROOT() == ROOT && r.TREASURY() == TREASURY);
+        r.guard(ROOT, ROOT, FOUNDER);
+    }
+
+    function testTreasuryIsNotTheFounder() public {
+        vm.expectRevert(abi.encodeWithSelector(SepoliaRehearsal.WrongFounder.selector, TREASURY));
         r.guard(ROOT, ROOT, TREASURY);
     }
 
@@ -44,11 +50,11 @@ contract DeployRehearsalTest {
             vm.chainId(chains[i]);
             bytes memory err = abi.encodeWithSelector(SepoliaRehearsal.WrongChain.selector, chains[i]);
             vm.expectRevert(err);
-            r.guard(ROOT, ROOT, TREASURY);
+            r.guard(ROOT, ROOT, FOUNDER);
             vm.expectRevert(err);
-            r.deployDirect(ROOT, ROOT, TREASURY);
+            r.deployDirect(ROOT, ROOT, FOUNDER);
             vm.expectRevert(err);
-            r.deployViaFactory(factory, ROOT, ROOT, TREASURY);
+            r.deployViaFactory(factory, ROOT, ROOT, FOUNDER);
             vm.expectRevert(err);
             r.run();
         }
@@ -70,17 +76,17 @@ contract DeployRehearsalTest {
     function rejectRoot(bytes32 root_) private {
         bytes memory err = abi.encodeWithSelector(SepoliaRehearsal.WrongRoot.selector, root_);
         vm.expectRevert(err);
-        r.deployDirect(root_, ROOT, TREASURY);
+        r.deployDirect(root_, ROOT, FOUNDER);
         vm.expectRevert(err);
-        r.deployViaFactory(factory, root_, ROOT, TREASURY);
+        r.deployViaFactory(factory, root_, ROOT, FOUNDER);
         vm.expectRevert(err);
-        r.deployDirect(ROOT, root_, TREASURY);
+        r.deployDirect(ROOT, root_, FOUNDER);
         vm.expectRevert(err);
-        r.deployViaFactory(factory, ROOT, root_, TREASURY);
+        r.deployViaFactory(factory, ROOT, root_, FOUNDER);
     }
 
     function testFuzzWrongFounder(address founder_) public {
-        if (founder_ == TREASURY) return;
+        if (founder_ == FOUNDER) return;
         bytes memory err = abi.encodeWithSelector(SepoliaRehearsal.WrongFounder.selector, founder_);
         vm.expectRevert(err);
         r.deployDirect(ROOT, ROOT, founder_);
@@ -91,37 +97,37 @@ contract DeployRehearsalTest {
     function testDirectCreation() public {
         address expected = vm.computeCreateAddress(address(r), vm.getNonce(address(r)));
         vm.expectEmit(expected);
-        emit ConsecutiveTransfer(1, 60, address(0), TREASURY);
+        emit ConsecutiveTransfer(1, 60, address(0), FOUNDER);
         vm.expectEmit(expected);
         emit ConsecutiveTransfer(61, 3000, address(0), expected);
-        Place p = r.deployDirect(ROOT, ROOT, TREASURY);
+        Place p = r.deployDirect(ROOT, ROOT, FOUNDER);
         require(address(p) == expected);
         checkInitialState(p, address(r));
     }
 
     function testSimulatedFactoryCreation() public {
         address expected =
-            vm.computeCreate2Address(r.REHEARSAL_SALT(), keccak256(r.initCode(ROOT, ROOT, TREASURY)), address(factory));
+            vm.computeCreate2Address(r.REHEARSAL_SALT(), keccak256(r.initCode(ROOT, ROOT, FOUNDER)), address(factory));
         require(expected.code.length == 0);
         vm.expectEmit(expected);
-        emit ConsecutiveTransfer(1, 60, address(0), TREASURY);
+        emit ConsecutiveTransfer(1, 60, address(0), FOUNDER);
         vm.expectEmit(expected);
         emit ConsecutiveTransfer(61, 3000, address(0), expected);
-        Place p = r.deployViaFactory(factory, ROOT, ROOT, TREASURY);
+        Place p = r.deployViaFactory(factory, ROOT, ROOT, FOUNDER);
         require(address(p) == expected);
         checkInitialState(p, address(factory));
         require(p.balanceOf(address(r)) == 0);
         // One deployment per salt and init code.
         // A colliding CREATE2 burns the gas it is given, so bound it.
         vm.expectRevert(abi.encodeWithSelector(RehearsalFactory.CreationFailed.selector));
-        r.deployViaFactory{gas: 3_000_000}(factory, ROOT, ROOT, TREASURY);
+        r.deployViaFactory{gas: 3_000_000}(factory, ROOT, ROOT, FOUNDER);
     }
 
     function testFactoryBubblesConstructorRevert() public {
-        bytes memory code = r.initCode(bytes32(0), ROOT, TREASURY);
+        bytes memory code = r.initCode(bytes32(0), ROOT, FOUNDER);
         vm.expectRevert(abi.encodeWithSelector(Place.InvalidRoot.selector));
         factory.deploy(bytes32(0), code);
-        code = r.initCode(ROOT, bytes32(0), TREASURY);
+        code = r.initCode(ROOT, bytes32(0), FOUNDER);
         vm.expectRevert(abi.encodeWithSelector(Place.InvalidRoot.selector));
         factory.deploy(bytes32(0), code);
         code = r.initCode(ROOT, ROOT, address(0));
@@ -131,7 +137,7 @@ contract DeployRehearsalTest {
 
     function testRunEstimatesBothRoutes() public {
         (SepoliaRehearsal.Estimate memory d, SepoliaRehearsal.Estimate memory f) = r.run();
-        require(d.initCodeBytes == r.initCode(ROOT, ROOT, TREASURY).length && d.initCodeBytes == f.initCodeBytes);
+        require(d.initCodeBytes == r.initCode(ROOT, ROOT, FOUNDER).length && d.initCodeBytes == f.initCodeBytes);
         require(d.runtimeBytes == f.runtimeBytes && d.runtimeBytes > 0);
         require(d.runtimeBytes <= 24576 && d.initCodeBytes <= 49152, "code size limit");
         require(d.transactionGas == d.createGas + d.intrinsicGas && d.createGas > 200 * d.runtimeBytes);
@@ -141,7 +147,7 @@ contract DeployRehearsalTest {
     }
 
     function testRehearsedCollectionAcceptsOnlyTheMember() public {
-        Place p = r.deployViaFactory(factory, ROOT, ROOT, TREASURY);
+        Place p = r.deployViaFactory(factory, ROOT, ROOT, FOUNDER);
         bytes32[] memory proof = new bytes32[](0);
         vm.expectRevert(abi.encodeWithSelector(Place.InvalidProof.selector));
         p.claimIndividual(proof);
@@ -151,16 +157,16 @@ contract DeployRehearsalTest {
         require(p.claimIndividual(proof) == 61 && p.ownerOf(61) == TREASURY && p.claimedIndividual(TREASURY));
         vm.prank(TREASURY);
         require(p.claimOrganisation(proof) == 1531 && p.ownerOf(1531) == TREASURY && p.claimedOrganisation(TREASURY));
-        require(p.balanceOf(TREASURY) == 62);
+        require(p.balanceOf(TREASURY) == 2 && p.balanceOf(FOUNDER) == 60);
     }
 
     function checkInitialState(Place p, address creator) private {
-        require(p.individualsRoot() == ROOT && p.organisationsRoot() == ROOT && p.founder() == TREASURY);
+        require(p.individualsRoot() == ROOT && p.organisationsRoot() == ROOT && p.founder() == FOUNDER);
         require(p.totalSupply() == 3000 && p.nextIndividualId() == 61 && p.nextOrganisationId() == 1531);
         require(p.balanceOf(address(p)) == 2940);
-        require(p.balanceOf(creator) == 0 && p.balanceOf(TREASURY) == 60);
+        require(p.balanceOf(creator) == 0 && p.balanceOf(FOUNDER) == 60 && p.balanceOf(TREASURY) == 0);
         for (uint256 id = 1; id <= 3000; ++id) {
-            require(p.ownerOf(id) == (id <= 60 ? TREASURY : address(p)));
+            require(p.ownerOf(id) == (id <= 60 ? FOUNDER : address(p)));
         }
         vm.expectRevert(abi.encodeWithSelector(Place.InvalidId.selector));
         p.ownerOf(0);
@@ -172,6 +178,7 @@ contract DeployRehearsalTest {
         require(p.ownershipEpoch(1) == 1 && p.ownershipEpoch(61) == 0 && p.ownershipEpoch(3000) == 0);
         bytes32[] memory proof = new bytes32[](0);
         require(p.isIndividual(TREASURY, proof) && p.isOrganisation(TREASURY, proof));
+        require(!p.isIndividual(FOUNDER, proof) && !p.isOrganisation(FOUNDER, proof));
         require(!p.isIndividual(creator, proof) && !p.isOrganisation(creator, proof));
 
         require(p.treasury() == TREASURY);

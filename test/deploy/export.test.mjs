@@ -34,6 +34,7 @@ test('two runs and a written file are byte identical', () => {
 test('export carries the artifact ABI, argument, digests and one deployment', () => {
   const e = buildExport(artifact, tree, FOUNDER);
   assert.deepEqual(e.abi, artifact.abi);
+  assert.deepEqual(JSON.parse(readFileSync(path('docs/abi/Place.json'), 'utf8')), artifact.abi);
   assert.equal(e.chainId, 11155111);
   assert.equal(e.constructor.encodedArgs, ARGS);
   assert.equal(e.constructor.value, '0');

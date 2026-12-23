@@ -66,6 +66,110 @@ contract WalletTest is Fixture {
         require(p.ownerOf(62) == B && p.ownershipEpoch(62) == 1 && p.balanceOf(first) == 0);
     }
 
+    function testApprovalsFollowSeatOwnership() public {
+        vm.startPrank(F);
+        address account = p.activateAccount(1);
+        p.transferFrom(F, account, 2);
+        p.approve(account, 3);
+        p.setApprovalForAll(account, true);
+        vm.stopPrank();
+
+        vm.startPrank(account);
+        p.approve(C, 2);
+        p.setApprovalForAll(C, true);
+        vm.stopPrank();
+        require(p.getApproved(3) == account && p.isApprovedForAll(F, account), "incoming grants");
+        require(p.getApproved(2) == C && p.isApprovedForAll(account, C), "outgoing grants");
+
+        vm.prank(F);
+        p.transferFrom(F, B, 1);
+        require(!p.isApprovedForAll(account, C), "owner epoch changed");
+        require(p.getApproved(2) == address(0), "nested place approval");
+        require(!p.isApprovedForAll(F, account), "operator epoch changed");
+        require(p.getApproved(3) == address(0), "spender epoch changed");
+
+        // A stale caller must fail authorization even for a request that could never deliver a place.
+        vm.startPrank(C);
+        vm.expectRevert(Place.Unauthorized.selector);
+        p.approve(address(0), 2);
+        vm.expectRevert(Place.Unauthorized.selector);
+        p.transferFrom(account, address(0), 2);
+        vm.stopPrank();
+        vm.startPrank(account);
+        vm.expectRevert(Place.Unauthorized.selector);
+        p.approve(address(0), 3);
+        vm.expectRevert(Place.Unauthorized.selector);
+        p.transferFrom(F, address(0), 3);
+        vm.stopPrank();
+
+        vm.prank(B);
+        p.transferFrom(B, F, 1);
+        require(!p.isApprovedForAll(account, C) && !p.isApprovedForAll(F, account), "old operator grant");
+        require(p.getApproved(2) == address(0) && p.getApproved(3) == address(0), "old token grant");
+
+        vm.prank(account);
+        p.setApprovalForAll(C, true);
+        vm.prank(C);
+        p.approve(B, 2);
+        vm.prank(B);
+        p.transferFrom(account, F, 2);
+        require(p.ownerOf(2) == F && p.getApproved(2) == address(0), "renewed grant");
+    }
+
+    function testPredictedSpenderAndLocalAncestors() public {
+        address inner = p.accountOf(1);
+        address outer = p.accountOf(2);
+        vm.startPrank(F);
+        p.approve(inner, 3);
+        p.setApprovalForAll(inner, true);
+        p.activateAccount(1);
+        require(p.getApproved(3) == inner && p.isApprovedForAll(F, inner), "first activation");
+        p.activateAccount(2);
+        p.transferFrom(F, outer, 1);
+        require(p.getApproved(3) == address(0) && !p.isApprovedForAll(F, inner), "inner seat moved");
+        p.transferFrom(F, inner, 4);
+        p.approve(inner, 3);
+        p.setApprovalForAll(inner, true);
+        vm.stopPrank();
+
+        vm.startPrank(inner);
+        p.setApprovalForAll(C, true);
+        p.approve(C, 4);
+        vm.stopPrank();
+        vm.startPrank(F);
+        p.transferFrom(F, B, 5);
+        require(p.getApproved(3) == inner && p.isApprovedForAll(F, inner), "unrelated move");
+        require(p.getApproved(4) == C && p.isApprovedForAll(inner, C), "unrelated move");
+        p.transferFrom(F, B, 2);
+        vm.stopPrank();
+        require(p.getApproved(3) == address(0) && !p.isApprovedForAll(F, inner), "spender's parent moved");
+        require(p.getApproved(4) == address(0) && !p.isApprovedForAll(inner, C), "owner's parent moved");
+    }
+
+    function testApprovalDepthLimit() public {
+        address operator = p.accountOf(1);
+        vm.startPrank(F);
+        // Build from the inside out. A later move of an ancestor can lengthen an existing path.
+        for (uint256 i = 1; i <= 32; ++i) {
+            address parent = p.accountOf(i + 1);
+            p.transferFrom(F, parent, i);
+        }
+        p.setApprovalForAll(operator, true);
+        p.approve(operator, 34);
+        require(p.isApprovedForAll(F, operator) && p.getApproved(34) == operator, "32 local seats");
+        p.transferFrom(F, B, 33);
+        require(!p.isApprovedForAll(F, operator) && p.getApproved(34) == address(0), "unresolved grants");
+        vm.expectRevert(PlaceAccounts.AccountChainTooDeep.selector);
+        p.setApprovalForAll(operator, true);
+        vm.expectRevert(PlaceAccounts.AccountChainTooDeep.selector);
+        p.approve(operator, 34);
+        p.setApprovalForAll(operator, false);
+        p.approve(address(0), 34);
+        p.transferFrom(F, B, 34);
+        vm.stopPrank();
+        require(p.ownerOf(34) == B, "owner transfer");
+    }
+
     function testForeignCycle() public {
         take();
         Place other = new Place(leaf(B), ROOT, F);

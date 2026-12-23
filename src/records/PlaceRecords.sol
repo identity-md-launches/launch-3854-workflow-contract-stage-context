@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {OwnerSignature} from "../accounts/OwnerSignature.sol";
+
 interface IRecordSeat {
     function ownerOf(uint256 id) external view returns (address);
     function claimantOf(uint256 id) external view returns (address);
@@ -166,15 +168,11 @@ abstract contract PlaceRecords {
     }
 
     function _authorized(Wallet calldata w, bytes32 digest, bytes calldata sig) private view returns (bool) {
-        if (w.account.code.length != 0) {
-            return w.accountChain == block.chainid
-                && IRecordWallet(w.account).isValidSignature(digest, sig) == IRecordWallet.isValidSignature.selector;
-        }
-        if (
-            sig.length != 65
-                || uint256(bytes32(sig[32:64])) > 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0
-        ) return false;
-        return ecrecover(digest, uint8(sig[64]), bytes32(sig[:32]), bytes32(sig[32:64])) == w.account;
+        bool hasCode = w.account.code.length != 0;
+        if (hasCode && w.accountChain != block.chainid) return false;
+        if (OwnerSignature.matches(w.account, digest, sig)) return true;
+        return
+            hasCode && IRecordWallet(w.account).isValidSignature(digest, sig) == IRecordWallet.isValidSignature.selector;
     }
 
     function _append(uint256 id, uint256 epoch, Action action, bytes memory data) private {

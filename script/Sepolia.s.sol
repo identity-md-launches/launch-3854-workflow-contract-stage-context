@@ -25,7 +25,8 @@ contract RehearsalFactory {
 contract SepoliaRehearsal {
     uint256 public constant CHAIN_ID = 11155111;
     address public constant TREASURY = 0x4e0fA57Bde726079356537E2F34d671E9F41ADbc;
-    /// The founder on Sepolia is the treasury, and both groups use the one-member test tree.
+    address public constant FOUNDER = 0x293a101C65A367263141E0F354f1c6fCD190CEf3;
+    /// Both groups use the one-member tree of the treasury.
     bytes32 public constant ROOT = 0x2d28386345be0603e2ca44176202d283b31533202b8070b80db670540dea8bb8;
     /// Simulation salt. It is not a launch setting.
     bytes32 public constant REHEARSAL_SALT = keccak256("pst.sepolia.rehearsal");
@@ -46,7 +47,7 @@ contract SepoliaRehearsal {
         if (block.chainid != CHAIN_ID) revert WrongChain(block.chainid);
         _guardRoot(individualsRoot_);
         _guardRoot(organisationsRoot_);
-        if (founder_ != TREASURY) revert WrongFounder(founder_);
+        if (founder_ != FOUNDER) revert WrongFounder(founder_);
     }
 
     /// The root must be the pinned one and the one-member tree of the treasury (empty proof).
@@ -59,7 +60,7 @@ contract SepoliaRehearsal {
         pure
         returns (bytes memory)
     {
-        return abi.encodePacked(type(Place).creationCode, abi.encode(individualsRoot_, organisationsRoot_, founder_));
+        return bytes.concat(type(Place).creationCode, abi.encode(individualsRoot_, organisationsRoot_, founder_));
     }
 
     function deployDirect(bytes32 individualsRoot_, bytes32 organisationsRoot_, address founder_)
@@ -83,11 +84,11 @@ contract SepoliaRehearsal {
     /// @notice `forge script` entry point: simulate both routes and return estimates, never addresses.
     /// @dev Run with `--no-isolate`; isolation counts intrinsic gas inside `createGas` and so twice in the total.
     function run() external returns (Estimate memory direct, Estimate memory viaFactory) {
-        guard(ROOT, ROOT, TREASURY);
-        bytes memory code = initCode(ROOT, ROOT, TREASURY);
+        guard(ROOT, ROOT, FOUNDER);
+        bytes memory code = initCode(ROOT, ROOT, FOUNDER);
 
         uint256 before = gasleft();
-        Place a = new Place(ROOT, ROOT, TREASURY);
+        Place a = new Place(ROOT, ROOT, FOUNDER);
         direct = _estimate(code.length, address(a).code.length, before - gasleft(), code);
 
         RehearsalFactory factory = new RehearsalFactory();

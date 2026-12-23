@@ -10,6 +10,8 @@ interface Vm {
     function pauseGasMetering() external;
     function resumeGasMetering() external;
     function expectRevert(bytes calldata) external;
+    function expectRevert() external;
+    function etch(address who, bytes calldata code) external;
     function addr(uint256) external returns (address);
     function sign(uint256, bytes32) external returns (uint8, bytes32, bytes32);
     function getNonce(address) external view returns (uint64);
@@ -149,6 +151,21 @@ contract PlaceTest is Fixture {
         vm.expectRevert(err);
         call(organisation, who, proof);
         require(p.nextIndividualId() == i && p.nextOrganisationId() == o && p.balanceOf(address(p)) == held);
+    }
+
+    function testMemberWithCodeMustAcceptSafeDelivery() public {
+        // Model a member with code that returns no ERC-721 receiver selector.
+        vm.etch(A, hex"00");
+        vm.startPrank(A);
+        vm.expectRevert();
+        p.claimIndividual(empty);
+        vm.expectRevert();
+        p.claimOrganisation(empty);
+        require(!p.claimedIndividual(A) && !p.claimedOrganisation(A), "claim consumed");
+        require(p.nextIndividualId() == 61 && p.nextOrganisationId() == 1531, "inventory advanced");
+        vm.etch(A, "");
+        require(p.claimIndividual(empty) == 61 && p.claimOrganisation(empty) == 1531, "eligible member");
+        vm.stopPrank();
     }
 
     function testIndividuals() public {

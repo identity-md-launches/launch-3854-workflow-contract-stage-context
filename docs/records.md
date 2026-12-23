@@ -43,7 +43,7 @@ EIP712Domain(string name,string version,uint256 chainId,address verifyingContrac
 BindWallet(uint256 id,uint256 epoch,uint256 revision,bytes32 previous,bytes32 descriptor,uint256 expiry)
 ```
 
-Use current epoch, next revision, last record hash and `descriptor = keccak256(abi.encode(w))`. Expiry is inclusive Unix seconds. Any append changes the challenge. Sign the typed digest directly with a 65-byte low-s EOA signature (r,s,v with v 27 or 28). For accounts with local code the account chain must be local and ERC-1271 isValidSignature must return 0x1626ba7e. For PlaceAccount the owner signs `account.validationDigest(collection.walletDigest(id,w,expiry))`. A remote chain descriptor can establish ECDSA key consent for an address without local code only. It cannot attest remote code, state or contract authority.
+Use current epoch, next revision, last record hash and `descriptor = keccak256(abi.encode(w))`. Expiry is inclusive Unix seconds. Any append changes the challenge. Sign the typed digest directly with a 65-byte low-s EOA signature (r,s,v with v 27 or 28). For accounts with local code the account chain must be local. A valid account-key signature establishes consent, including for a delegated EOA. Otherwise the wallet must return 0x1626ba7e from ERC-1271 `isValidSignature`. For PlaceAccount the owner signs `account.validationDigest(collection.walletDigest(id,w,expiry))`. A remote chain descriptor can establish ECDSA key consent for an address without local code only. It cannot attest remote code, state or contract authority.
 
 ## Event replay
 

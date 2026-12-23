@@ -6,8 +6,10 @@ import {PlaceAccount, IERC6551PlaceAccount, IPlaceAccountCollection} from "./Pla
 /// @notice Collection mixin. The host calls _activateAccount after claim effects and before ERC721 receiver
 /// callbacks, or later for a place that was never claimed. A zero ownershipEpoch means nobody holds the place yet.
 abstract contract PlaceAccounts {
+    uint256 internal constant MAX_ACCOUNT_DEPTH = 32;
+
     /// Account address to id. An entry can precede the account's creation.
-    mapping(address => uint256) private _accountTokenId;
+    mapping(address => uint256) internal _accountTokenId;
     uint256 public immutable accountDeploymentChainId = block.chainid;
     mapping(uint256 => address) public claimantOf;
 
@@ -42,9 +44,7 @@ abstract contract PlaceAccounts {
     function accountOf(uint256 id) public view returns (address) {
         bytes32 salt = accountSalt(id);
         bytes32 initHash = keccak256(
-            abi.encodePacked(
-                type(PlaceAccount).creationCode, abi.encode(accountDeploymentChainId, address(this), id, salt)
-            )
+            bytes.concat(type(PlaceAccount).creationCode, abi.encode(accountDeploymentChainId, address(this), id, salt))
         );
         return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), salt, initHash)))));
     }
@@ -95,7 +95,7 @@ abstract contract PlaceAccounts {
         predicted = accountOf(id);
         if (to == address(0) || to == predicted) revert InvalidAccountRecipient(id, to);
         address cursor = to;
-        for (uint256 hops; hops < 32; ++hops) {
+        for (uint256 hops; hops < MAX_ACCOUNT_DEPTH; ++hops) {
             uint256 parentId = _accountTokenId[cursor];
             address parentCollection = address(this);
             if (parentId == 0) {

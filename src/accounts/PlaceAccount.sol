@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {OwnerSignature} from "./OwnerSignature.sol";
+
 /// @notice The only collection surface a place account trusts.
 interface IPlaceAccountCollection {
     function ownerOf(uint256 id) external view returns (address);
@@ -35,8 +37,6 @@ contract PlaceAccount is IERC6551PlaceAccount, IERC6551PlaceExecutable {
     bytes32 internal constant VALIDATION_TYPEHASH = keccak256(
         "Validation(uint256 tokenChainId,address tokenContract,uint256 tokenId,uint256 ownershipEpoch,bytes32 hash)"
     );
-    // secp256k1n / 2. Rejects ECDSA malleability.
-    uint256 internal constant HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0;
 
     uint256 public immutable tokenChainId;
     address public immutable collection;
@@ -306,28 +306,16 @@ contract PlaceAccount is IERC6551PlaceAccount, IERC6551PlaceExecutable {
         view
         returns (bool)
     {
-        if (seatOwner.code.length != 0) {
-            bytes memory input = abi.encodeWithSelector(ERC1271_MAGIC, digest, signature);
-            bytes memory output = new bytes(32);
-            bool ok;
-            uint256 size;
-            assembly {
-                ok := staticcall(50000, seatOwner, add(input, 32), mload(input), add(output, 32), 32)
-                size := returndatasize()
-            }
-            return ok && size >= 4 && bytes4(bytes32(output)) == ERC1271_MAGIC;
-        }
-        if (signature.length != 65) return false;
-        bytes32 r;
-        bytes32 s;
-        uint8 v;
+        if (OwnerSignature.matches(seatOwner, digest, signature)) return true;
+        if (seatOwner.code.length == 0) return false;
+        bytes memory input = abi.encodeWithSelector(ERC1271_MAGIC, digest, signature);
+        bytes memory output = new bytes(32);
+        bool ok;
+        uint256 size;
         assembly {
-            r := calldataload(signature.offset)
-            s := calldataload(add(signature.offset, 32))
-            v := byte(0, calldataload(add(signature.offset, 64)))
+            ok := staticcall(50000, seatOwner, add(input, 32), mload(input), add(output, 32), 32)
+            size := returndatasize()
         }
-        if (uint256(s) == 0 || uint256(s) > HALF_ORDER || (v != 27 && v != 28)) return false;
-        address recovered = ecrecover(digest, v, r, s);
-        return recovered != address(0) && recovered == seatOwner;
+        return ok && size >= 4 && bytes4(bytes32(output)) == ERC1271_MAGIC;
     }
 }

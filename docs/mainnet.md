@@ -26,7 +26,9 @@ Never import the shared Sepolia member as a production entitlement. Both singlet
 
 Commission an independent audit of the exact source commit, compiler configuration, dependencies and construction route. Include pool isolation, proof replay and sell-out, founder allocation and transfers, account activation and cycle checks, ERC-1271 signatures, receiver reentrancy, ordered metadata, changing receipts and the fixed royalty. Triage the Foundry lint warnings, record each finding's disposition, and rerun all offline suites after any fix. `src/records/PlaceRecords.sol` is standalone and is not inherited by Place; it currently requires a nonzero claimant and therefore cannot be assumed to support founder places without further work.
 
-`forge build --offline --sizes` on this checkout reports Place runtime 17,693 bytes, 6,883 below EIP-170, and creation code 18,322 bytes. Three constructor words make init code 18,418 bytes, below EIP-3860's 49,152-byte limit. The current [Sepolia rehearsal](deploy.md) reports about 3,974,367 gas for direct creation and 3,985,339 for the simulated factory route; each empty-proof claim with account creation is about 1.67 million gas in local tests. These are measurements of this build and fixture, not a chain-1 gas quote. Rebuild the approved artifact, remeasure with the real constructor, actual proof depths and route, account for factory deployment separately, and approve a fee and gas limit before any transaction.
+The Sepolia rehearsal records Place's runtime and init-code sizes and gas for both deployment routes. See the [current measurements](deploy.md).
+
+Rebuild the approved artifact, remeasure with the real constructor, actual proof depths and route, account for factory deployment separately, and approve a fee and gas limit before any transaction.
 
 ## Mainnet verifier and approval gate
 

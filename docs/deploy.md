@@ -1,8 +1,7 @@
 # Sepolia deployment rehearsal for Place
 
 This workflow builds and reviews launch inputs offline. It produces no public transaction or deployment receipt.
-The release operator supplies the approved founder explicitly to both tools. Neither tool infers it from the
-treasury, deployer, factory or allowlist.
+The rehearsal uses the approved founder below. The exporter takes that address as its explicit founder argument.
 
 ## Launch inputs
 
@@ -10,6 +9,7 @@ treasury, deployer, factory or allowlist.
 |---|---|
 | Target | `src/Place.sol:Place` on Sepolia, chain 11155111 |
 | Constructor | `Place(bytes32 individualsRoot_, bytes32 organisationsRoot_, address founder_)`, nonpayable, value 0 |
+| Founder | `$owner` resolves to `0x293a101C65A367263141E0F354f1c6fCD190CEf3` |
 | Both test roots | `0x2d28386345be0603e2ca44176202d283b31533202b8070b80db670540dea8bb8` |
 | Treasury and sole test member of each group | `0x4e0fA57Bde726079356537E2F34d671E9F41ADbc` |
 | Compiler | solc 0.8.26, Cancun, optimizer 200 runs, via-IR off, bytecode hash and CBOR off, no linked libraries |
@@ -34,15 +34,12 @@ node tools/deploy/export.mjs --founder "$FOUNDER" --out "$RELEASE_DIR/launch-inp
 node tools/deploy/export.mjs --founder "$FOUNDER" --expect "$RELEASE_DIR/launch-inputs.json"
 ```
 
-The rehearsal script uses the treasury as its **test founder**. Its `guard(individualsRoot, organisationsRoot, founder)`
-requires the test chain, both pinned roots and that fixture founder. `deployDirect` takes the same arguments.
-`deployViaFactory` takes the rehearsal factory first. The script simulates both routes with a rehearsal salt.
-If the approved founder differs, this script's gas estimate covers only its fixture. Place itself rejects either
-zero root, a zero founder or the collection as founder. The operator must check the chain and approved inputs.
+The rehearsal guard checks chain 11155111, both pinned roots and the approved founder above.
+`deployDirect` and `deployViaFactory` pass the same three words to Place. The simulated factory uses a rehearsal salt.
 
-Keep `--no-isolate` to avoid double counting intrinsic gas. The two-pool rehearsal measured 18,418 bytes of
-init code including arguments and 17,693 bytes of runtime. The direct estimate was 3,974,367 gas and the
-simulated CREATE2 factory estimate was 3,985,339 gas. Repeat after integration and estimate against the real
+Keep `--no-isolate` to avoid double counting intrinsic gas. The two-pool rehearsal measured 18,995 bytes of
+init code including arguments and 18,270 bytes of runtime. The direct estimate was 4,099,582 gas and the
+simulated CREATE2 factory estimate was 4,110,891 gas. Repeat after integration and estimate against the real
 factory before choosing a gas limit. The estimate excludes deploying that factory.
 
 ## Export interface

@@ -8,6 +8,7 @@ interface RecordVm {
     function expectRevert(bytes4) external;
     function chainId(uint256) external;
     function warp(uint256) external;
+    function etch(address who, bytes calldata code) external;
     function addr(uint256) external returns (address);
     function sign(uint256, bytes32) external returns (uint8, bytes32, bytes32);
     function expectEmit(bool, bool, bool, bool, address) external;
@@ -226,6 +227,17 @@ contract PlaceRecordsTest {
         vm.expectRevert(R.InvalidRecord.selector);
         seat.bindWallet(1, w, deadline, "yes");
         check(1, 3, WEB);
+    }
+
+    function testDelegatedLocalWalletKey() public {
+        R.Wallet memory w = wallet(KEY, 0);
+        bytes memory consent = sign(w);
+        vm.etch(w.account, abi.encodePacked(hex"ef0100", address(seat)));
+        seat.bindWallet(1, w, deadline, consent);
+        check(1, 2, WEB);
+
+        w.accountChain += 1;
+        reject(w, sign(w));
     }
 
     function testWalletEvent() public {
