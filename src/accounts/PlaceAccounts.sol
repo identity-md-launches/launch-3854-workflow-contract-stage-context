@@ -104,7 +104,11 @@ abstract contract PlaceAccounts {
                 bool ok;
                 (ok, parentChain, parentCollection, parentId) = _readToken(cursor);
                 if (!ok) return predicted;
-                if (parentChain != block.chainid || parentCollection == address(0) || parentId == 0) {
+                // Zero is a valid id in other collections. Here it is no place.
+                if (
+                    parentChain != block.chainid || parentCollection == address(0)
+                        || (parentId == 0 && parentCollection == address(this))
+                ) {
                     revert AccountControlUnavailable(id);
                 }
             }
@@ -129,7 +133,7 @@ abstract contract PlaceAccounts {
     }
 
     function _readToken(address account)
-        private
+        internal
         view
         returns (bool ok, uint256 chain, address tokenCollection, uint256 id)
     {
@@ -141,10 +145,14 @@ abstract contract PlaceAccounts {
             size := returndatasize()
         }
         if (!ok || size != 96) return (false, 0, address(0), 0);
-        (chain, tokenCollection, id) = abi.decode(output, (uint256, address, uint256));
+        // Read the words directly: a decoder reverts on an address word with high bits set.
+        uint256 collectionWord;
+        (chain, collectionWord, id) = abi.decode(output, (uint256, uint256, uint256));
+        if (collectionWord > type(uint160).max) return (false, 0, address(0), 0);
+        tokenCollection = address(uint160(collectionWord));
     }
 
-    function _readOwner(address tokenCollection, uint256 id) private view returns (bool ok, address foundOwner) {
+    function _readOwner(address tokenCollection, uint256 id) internal view returns (bool ok, address foundOwner) {
         bytes memory input = abi.encodeWithSelector(IPlaceAccountCollection.ownerOf.selector, id);
         bytes memory output = new bytes(32);
         uint256 size;
@@ -153,6 +161,8 @@ abstract contract PlaceAccounts {
             size := returndatasize()
         }
         if (!ok || size != 32) return (false, address(0));
-        foundOwner = abi.decode(output, (address));
+        uint256 ownerWord = abi.decode(output, (uint256));
+        if (ownerWord > type(uint160).max) return (false, address(0));
+        foundOwner = address(uint160(ownerWord));
     }
 }

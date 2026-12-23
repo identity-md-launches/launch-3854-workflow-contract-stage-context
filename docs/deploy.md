@@ -37,9 +37,9 @@ node tools/deploy/export.mjs --founder "$FOUNDER" --expect "$RELEASE_DIR/launch-
 The rehearsal guard checks chain 11155111, both pinned roots and the approved founder above.
 `deployDirect` and `deployViaFactory` pass the same three words to Place. The simulated factory uses a rehearsal salt.
 
-Keep `--no-isolate` to avoid double counting intrinsic gas. The two-pool rehearsal measured 18,995 bytes of
-init code including arguments and 18,270 bytes of runtime. The direct estimate was 4,099,582 gas and the
-simulated CREATE2 factory estimate was 4,110,891 gas. Repeat after integration and estimate against the real
+Keep `--no-isolate` to avoid double counting intrinsic gas. The two-pool rehearsal measured 19,327 bytes of
+init code including arguments and 18,602 bytes of runtime. The direct estimate was 4,171,585 gas and the
+simulated CREATE2 factory estimate was 4,183,040 gas. Repeat after integration and estimate against the real
 factory before choosing a gas limit. The estimate excludes deploying that factory.
 
 ## Export interface

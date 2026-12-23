@@ -159,14 +159,39 @@ contract Place is PlaceAccounts {
 
     /// @dev Bind grants to both parties' local seats, including seats higher in the ownership chain.
     /// A founder's first activation alone leaves existing grants to its predicted account valid.
+    /// The walk resolves controllers as _checkRecipient does: any wallet whose token() names a seat here counts,
+    /// not only the account Place created, and a wallet of another collection's token is bound to that token's holder.
     function _approvalLineage(address party) private view returns (bytes32 lineage) {
         lineage = bytes32(uint256(1));
-        uint256 id = _accountTokenId[party];
-        for (uint256 depth; id != 0; ++depth) {
+        address cursor = party;
+        for (uint256 depth;; ++depth) {
+            (address tokenCollection, uint256 id) = _controllingToken(cursor);
+            if (tokenCollection == address(0)) return lineage;
             if (depth == MAX_ACCOUNT_DEPTH) return bytes32(0);
-            uint256 version = moves[id];
-            if (version != 0) lineage = keccak256(abi.encode(lineage, id, version));
-            id = _accountTokenId[ownerOf(id)];
+            if (tokenCollection == address(this)) {
+                uint256 version = moves[id];
+                if (version != 0) lineage = keccak256(abi.encode(lineage, id, version));
+                cursor = ownerOf(id);
+            } else {
+                (bool ok, address holder) = _readOwner(tokenCollection, id);
+                if (!ok) return lineage;
+                lineage = keccak256(abi.encode(lineage, tokenCollection, id, holder));
+                cursor = holder;
+            }
+        }
+    }
+
+    /// @dev The token whose holder controls `wallet`, or a zero collection for an ordinary address. A reply that
+    /// cannot be read, or names another chain or no place of this collection, makes the wallet an ordinary address.
+    function _controllingToken(address wallet) private view returns (address tokenCollection, uint256 id) {
+        id = _accountTokenId[wallet];
+        if (id != 0) return (address(this), id);
+        if (wallet.code.length == 0 || wallet == address(this)) return (address(0), 0);
+        bool ok;
+        uint256 chain;
+        (ok, chain, tokenCollection, id) = _readToken(wallet);
+        if (!ok || chain != block.chainid || (tokenCollection == address(this) && (id == 0 || id > totalSupply))) {
+            return (address(0), 0);
         }
     }
 
