@@ -226,8 +226,28 @@ contract PlaceInventoryHandler is Test {
         }
     }
 
-    function allIdsLength() external view returns (uint256) {
-        return allIds.length;
+    /// @dev Compares every tracked ID and every actor pair. It runs here so the model is read without external calls.
+    function checkModel() external view {
+        for (uint256 i; i < allIds.length; ++i) {
+            uint256 id = allIds[i];
+            require(place.ownerOf(id) == modelOwner[id], "wrong owner");
+            require(place.claimantOf(id) == modelClaimant[id], "claimant changed");
+            require(place.ownershipEpoch(id) == modelEpoch[id], "wrong ownership epoch");
+            require(place.getApproved(id) == modelApproval[id], "stale or lost token approval");
+            address account = predicted[id];
+            require((account.code.length != 0) == modelActive[id], "activation or rollback mismatch");
+            if (modelActive[id]) {
+                require(PlaceAccount(payable(account)).owner() == modelOwner[id], "account owner");
+                require(PlaceAccount(payable(account)).activationClaimant() == modelClaimant[id], "account claimant");
+            }
+        }
+        for (uint256 i; i < 8; ++i) {
+            for (uint256 j; j < 8; ++j) {
+                address owner = actors[i];
+                address operator = actors[j];
+                require(place.isApprovedForAll(owner, operator) == modelOperator[owner][operator], "operator grant");
+            }
+        }
     }
 }
 
@@ -301,26 +321,7 @@ contract PlaceInventoryInvariantTest is Test {
     }
 
     function invariant_ownersEpochsApprovalsAndAccountControlMatchTheModel() public view {
-        for (uint256 i; i < handler.allIdsLength(); ++i) {
-            uint256 id = handler.allIds(i);
-            assertEq(place.ownerOf(id), handler.modelOwner(id), "wrong owner");
-            assertEq(place.claimantOf(id), handler.modelClaimant(id), "claimant changed");
-            assertEq(place.ownershipEpoch(id), handler.modelEpoch(id), "wrong ownership epoch");
-            assertEq(place.getApproved(id), handler.modelApproval(id), "stale or lost token approval");
-            address account = handler.predicted(id);
-            assertEq(account.code.length != 0, handler.modelActive(id), "activation or rollback mismatch");
-            if (handler.modelActive(id)) {
-                assertEq(PlaceAccount(payable(account)).owner(), handler.modelOwner(id));
-                assertEq(PlaceAccount(payable(account)).activationClaimant(), handler.modelClaimant(id));
-            }
-        }
-        for (uint256 i; i < 8; ++i) {
-            for (uint256 j; j < 8; ++j) {
-                address owner = handler.actors(i);
-                address operator = handler.actors(j);
-                assertEq(place.isApprovedForAll(owner, operator), handler.modelOperator(owner, operator));
-            }
-        }
+        handler.checkModel();
     }
 
     function test_handlerExercisesSuccessAndFailure() public view {
